@@ -3,7 +3,9 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var panel: CompanionPanel?
-    private var characterIndex = 0
+    private var characterIndex = Companion.all.firstIndex {
+        $0.sheet == UserDefaults.standard.string(forKey: "character")
+    } ?? 0
     private var sizeIndex = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -49,7 +51,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func selectCharacter(_ item: NSMenuItem) {
         guard characterIndex != item.tag else { return }
         characterIndex = item.tag
-        let sheet = SpriteSheet(Companion.all[characterIndex])
+        let companion = Companion.all[characterIndex]
+        let sheet = SpriteSheet(companion)
+        UserDefaults.standard.set(companion.sheet, forKey: "character")
         panel?.changeCharacter(to: sheet)
         statusItem.button?.image = sheet.portrait
         updateMenu()

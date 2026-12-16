@@ -6,10 +6,13 @@ final class CompanionPanel: NSPanel, NSWindowDelegate {
     private var preset: SizePreset
     private var timer: Timer?
     private var action = Action.idle
+    private var variant = 0
+    private var nextGrooming = 0
+    private var catActivities: [Action] = []
+    private var travel: Travel?
     private var frameIndex = 0
     private var idleLoops = 1
-    private var strideX: CGFloat = 0
-    private var homeX: CGFloat = 0
+    private var home: CGPoint = .zero
     private var grabOffset: CGPoint?
 
     init(sheet: SpriteSheet, preset: SizePreset, screen: NSScreen) {
@@ -29,13 +32,15 @@ final class CompanionPanel: NSPanel, NSWindowDelegate {
         level = .statusBar
         collectionBehavior = [.canJoinAllSpaces, .fullScreenNone, .stationary, .ignoresCycle]
         contentView = sprite
-        sprite.image = sheet[.idle, 0]
-        homeX = frame.minX
+        sprite.image = sheet.image(for: .idle, frame: 0)
+        home = frame.origin
         delegate = self
     }
 
     func changeCharacter(to newSheet: SpriteSheet) {
         sprites = newSheet
+        nextGrooming = 0
+        catActivities.removeAll()
         returnToIdle()
     }
 
@@ -50,7 +55,7 @@ final class CompanionPanel: NSPanel, NSWindowDelegate {
         let origin = CGPoint(x: frame.midX - size.width / 2, y: frame.minY)
         setFrame(CGRect(origin: origin, size: size), display: false)
         place(at: origin, on: display)
-        homeX = frame.minX
+        home = frame.origin
         returnToIdle()
     }
 
@@ -91,7 +96,7 @@ final class CompanionPanel: NSPanel, NSWindowDelegate {
         if let display = target ?? screen ?? NSScreen.main {
             place(at: frame.origin, on: display)
         }
-        homeX = frame.minX
+        home = frame.origin
         returnToIdle()
     }
 
@@ -103,19 +108,42 @@ final class CompanionPanel: NSPanel, NSWindowDelegate {
         timer?.invalidate()
         action = .idle
         frameIndex = 0
-        strideX = 0
-        idleLoops = Int.random(in: 1...4)
+        travel = nil
+        idleLoops = sprites.isCat ? 1 : Int.random(in: 1...4)
         renderFrame()
     }
 
+    private var frameDuration: TimeInterval {
+        if travel != nil { return Travel.tickDuration }
+        let duration = action.durations[frameIndex]
+        return sprites.isCat && action == .idle ? duration * 0.6 : duration
+    }
+
     private func renderFrame() {
-        sprite.image = sprites[action, frameIndex]
+        sprite.image = sprites.image(for: action, frame: frameIndex, variant: variant)
         guard grabOffset == nil, occlusionState.contains(.visible) else { return }
-        timer = Timer.scheduledTimer(timeInterval: action.durations[frameIndex], target: self,
+        timer = Timer.scheduledTimer(timeInterval: frameDuration, target: self,
                                      selector: #selector(advance), userInfo: nil, repeats: false)
     }
 
     @objc private func advance() {
+        if var trip = travel, let display = screen {
+            trip.tick += 1
+            place(at: trip.position, on: display)
+            if trip.tick < trip.totalTicks {
+                travel = trip
+                action = trip.action
+                frameIndex = trip.frameIndex
+                renderFrame()
+            } else if sprites.isCat {
+                travel = nil
+                beginCatActivity()
+                renderFrame()
+            } else {
+                returnToIdle()
+            }
+            return
+        }
         frameIndex += 1
         if frameIndex == action.durations.count {
             frameIndex = 0
@@ -128,27 +156,46 @@ final class CompanionPanel: NSPanel, NSWindowDelegate {
                 chooseAction()
             }
         }
-        if strideX != 0, let display = screen {
-            place(at: CGPoint(x: frame.minX + strideX, y: frame.minY), on: display)
-        }
         renderFrame()
     }
 
     private func chooseAction() {
         // Stay near the last drop point and let the pointer catch up for a drag.
         guard !frame.contains(NSEvent.mouseLocation), let display = screen else { return }
-        let gestures: [Action] = [.wave, .jump, .shrug, .think, .look, .sigh]
-        if Bool.random() {
-            action = gestures.randomElement()!
+        if sprites.isCat {
+            if !catActivities.isEmpty && catActivities.count % 2 == 0 {
+                beginCatActivity()
+                return
+            }
+        } else if Bool.random() {
+            action = sprites.gestures.randomElement()!
             return
         }
-        let distance = frame.height * CGFloat.random(in: 0.8...1.6)
-        let range = frame.height * 2.5
-        let area = display.visibleFrame
-        let left = max(homeX - range, area.minX)
-        let right = min(homeX + range, area.maxX - frame.width)
-        let goRight = frame.minX - distance < left || (frame.minX + distance <= right && Bool.random())
-        action = goRight ? .runRight : .runLeft
-        strideX = (goRight ? distance : -distance) / CGFloat(action.durations.count)
+        let trip = Travel(from: frame, home: home, area: display.visibleFrame, isCat: sprites.isCat)
+        variant = 0
+        action = trip.action
+        frameIndex = trip.frameIndex
+        travel = trip
+    }
+
+    private func beginCatActivity() {
+        if catActivities.isEmpty {
+            // Spread nine grooming turns across twenty activities without repeating one pose.
+            let first: [Action] = [.stretch, .roll, .busy]
+            let rest: [Action] = [.glance, .jump, .wave, .busy, .stretch, .roll, .glance,
+                                  [.shrug, .sigh, .look].randomElement()!]
+            for (index, other) in (first.shuffled() + rest.shuffled()).enumerated() {
+                if index < 9 { catActivities.append(.groom) }
+                catActivities.append(other)
+            }
+        }
+        action = catActivities.removeFirst()
+        frameIndex = 0
+        if action == .groom {
+            variant = nextGrooming
+            nextGrooming = (nextGrooming + 1) % sprites.groomingCount
+        } else {
+            variant = Int.random(in: 0...1)
+        }
     }
 }

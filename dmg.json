@@ -1,0 +1,10 @@
+{
+    "title": "Murdonna",
+    "window": { "size": { "width": 640, "height": 240 } },
+    "background": "builtin-arrow",
+    "icon-size": 104,
+    "contents": [
+        { "x": 154, "y": 116, "type": "file", "path": ".build/Murdonna.app" },
+        { "x": 494, "y": 116, "type": "link", "path": "/Applications" }
+    ]
+}

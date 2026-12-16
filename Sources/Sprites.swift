@@ -4,10 +4,18 @@ struct Companion {
     let name: String
     let sheet: String
     let portrait: CGRect
+    var catActions: String?
+    var rows: [Action] = [.idle, .runRight, .runLeft, .wave, .jump, .sigh, .shrug, .busy, .look]
 
     static let all = [
         Companion(name: String(localized: "character.jude"), sheet: "Jude",
-                  portrait: CGRect(x: 49, y: 0, width: 92, height: 92))
+                  portrait: CGRect(x: 49, y: 0, width: 92, height: 92)),
+        Companion(name: String(localized: "character.murdonna"), sheet: "Murdonna",
+                  portrait: CGRect(x: 40, y: 0, width: 106, height: 106),
+                  catActions: "CatActions"),
+        Companion(name: String(localized: "character.britney"), sheet: "Britney",
+                  portrait: CGRect(x: 54, y: 4, width: 84, height: 84),
+                  rows: [.idle, .runRight, .runLeft, .wave, .jump, .shrug, .busy])
     ]
 }
 
@@ -32,9 +40,9 @@ struct SizePreset {
     }
 }
 
-// Each action uses a row in the Codex Pets atlas. Durations exclude empty cells.
-enum Action: Int, CaseIterable {
-    case idle, runRight, runLeft, wave, jump, sigh, shrug, think, look
+enum Action {
+    case idle, runRight, runLeft, wave, jump, sigh, shrug, busy, look
+    case groom, stretch, roll, glance
 
     var durations: [TimeInterval] {
         switch self {
@@ -43,7 +51,11 @@ enum Action: Int, CaseIterable {
         case .wave: return [0.18, 0.22, 0.22, 0.18]
         case .jump: return [0.12, 0.11, 0.19, 0.11, 0.14]
         case .sigh: return Array(repeating: 0.23, count: 8)
-        case .shrug, .think, .look: return Array(repeating: 0.24, count: 6)
+        case .shrug, .busy, .look: return Array(repeating: 0.24, count: 6)
+        case .groom: return [0.24, 0.26, 0.32, 0.28, 0.32, 0.28, 0.32, 0.24]
+        case .stretch: return [0.12, 0.18, 0.2, 0.35, 0.55, 0.24, 0.18, 0.12]
+        case .roll: return [0.1, 0.16, 0.16, 0.15, 0.35, 0.2, 0.16, 0.1]
+        case .glance: return Array(repeating: 0.085, count: 16)
         }
     }
 }
@@ -51,29 +63,51 @@ enum Action: Int, CaseIterable {
 struct SpriteSheet {
     static let cell = CGSize(width: 192, height: 208)
     let portrait: NSImage
-    private let frames: [[CGImage]]
+    private let sequences: [Action: [[CGImage]]]
+    let gestures: [Action]
+    var groomingCount: Int { sequences[.groom]?.count ?? 0 }
+    var isCat: Bool { groomingCount > 0 }
 
     init(_ companion: Companion) {
-        guard let url = Bundle.main.url(forResource: companion.sheet, withExtension: "png"),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let atlas = CGImageSourceCreateImageAtIndex(source, 0, nil),
-              atlas.width == Int(Self.cell.width) * 8,
-              atlas.height >= Int(Self.cell.height) * Action.allCases.count,
-              let head = atlas.cropping(to: companion.portrait) else {
-            fatalError("Missing or invalid sprite sheet for \(companion.name)")
-        }
+        let atlas = Self.load(companion.sheet, rows: companion.catActions == nil ? companion.rows.count : 11)
+        let head = atlas.cropping(to: companion.portrait)!
         portrait = NSImage(cgImage: head, size: NSSize(width: 18, height: 18))
-        frames = Action.allCases.map { action in
-            action.durations.indices.map { index in
-                let origin = CGPoint(x: CGFloat(index) * Self.cell.width,
-                                     y: CGFloat(action.rawValue) * Self.cell.height)
-                return atlas.cropping(to: CGRect(origin: origin, size: Self.cell))!
-            }
+        var clips: [Action: [[CGImage]]] = [:]
+        for (row, action) in companion.rows.enumerated() {
+            clips[action] = [Self.slice(atlas, row: row, action: action)]
+        }
+        if let name = companion.catActions {
+            let poses = Self.load(name, rows: 5)
+            clips[.groom] = (0..<3).map { Self.slice(poses, row: $0, action: .groom) }
+            clips[.stretch] = [Self.slice(poses, row: 3, action: .stretch)]
+            clips[.roll] = [Self.slice(poses, row: 4, action: .roll)]
+            let gaze = Self.slice(atlas, row: 9, action: .glance)
+            clips[.glance] = [gaze, Array(gaze.reversed())]
+        }
+        sequences = clips
+        gestures = companion.rows.filter { ![.idle, .runRight, .runLeft].contains($0) }
+    }
+
+    private static func load(_ name: String, rows: Int) -> CGImage {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              image.width == Int(cell.width) * 8, image.height >= Int(cell.height) * rows else {
+            fatalError("Missing or invalid sprite sheet for \(name)")
+        }
+        return image
+    }
+
+    private static func slice(_ image: CGImage, row: Int, action: Action) -> [CGImage] {
+        action.durations.indices.map { index in
+            let origin = CGPoint(x: CGFloat(index % 8) * cell.width, y: CGFloat(row + index / 8) * cell.height)
+            return image.cropping(to: CGRect(origin: origin, size: cell))!
         }
     }
 
-    subscript(action: Action, index: Int) -> CGImage {
-        frames[action.rawValue][index]
+    func image(for action: Action, frame index: Int, variant: Int = 0) -> CGImage {
+        let clips = sequences[action]!
+        return clips[variant % clips.count][index]
     }
 }
 
