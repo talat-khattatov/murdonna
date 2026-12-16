@@ -17,7 +17,7 @@ install_murdonna() {
     trap 'rm -rf "$stage"' EXIT
     cd "$stage"
 
-    echo "Downloading Murdonna $version…"
+    echo "Downloading Murdonna ${version}..."
     curl --fail --silent --show-error --location --retry 3 --proto '=https' "$url" -o Murdonna.zip
     printf '%s  Murdonna.zip\n' "$sha256" | shasum -a 256 -c -
     ditto -x -k Murdonna.zip .
